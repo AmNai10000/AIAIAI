@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>내 그림판</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#e9edf2;--card:#fff;--ink:#1c2433;--line:#b9c2d0;--go:#3346c9}
+@media(prefers-color-scheme:dark){:root{--bg:#171b24;--card:#222836;--ink:#e8ecf5;--line:#465069;--go:#6576f0}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+h1{font-size:1.4rem;margin:0 0 12px}
+label{display:block;margin:12px 0 4px}
+textarea,input,select,button{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+button{margin-top:16px;background:var(--go);border-color:var(--go);color:#fff;font-weight:700}
+button:disabled{opacity:.5}
+#frame{margin-top:16px;min-height:200px;border:2px dashed var(--line);border-radius:4px;display:grid;place-items:center;text-align:center;overflow:hidden}
+#frame img{width:100%;display:block}
+#save{display:block;text-align:center;margin-top:8px;color:inherit}
+details{margin-top:20px}
+</style>
+</head>
+<body>
+<h1>내 그림판</h1>
+<div id="frame">설명을 적고 ‘그리기’를 누르세요</div>
+<a id="save" hidden>그림 저장</a>
+<label for="p">그리고 싶은 것 (영어 태그)</label>
+<textarea id="p" rows="3" placeholder="1girl, silver hair, night sky, masterpiece"></textarea>
+<label for="n">빼고 싶은 것</label>
+<textarea id="n" rows="2">lowres, bad anatomy, bad hands, worst quality</textarea>
+<label for="s">모양</label>
+<select id="s"><option value="832x1216">세로</option><option value="1216x832">가로</option><option value="1024x1024">정사각형</option></select>
+<button id="go">그리기</button>
+<details open>
+<summary>설정</summary>
+<label for="t">NAI 토큰 (이 휴대폰 브라우저에만 저장)</label>
+<input id="t" type="password" autocomplete="off">
+<label for="u">중계 서버 주소 (연결이 막힐 때만)</label>
+<input id="u" type="url" placeholder="비워 두면 NAI에 직접 연결">
+</details>
+<script>
+const $=id=>document.getElementById(id);
+for(const k of ['t','u','p','n','s']){
+  try{const v=localStorage.getItem('nai_'+k);if(v!==null)$(k).value=v}catch(e){}
+  $(k).addEventListener('change',()=>{try{localStorage.setItem('nai_'+k,$(k).value)}catch(e){}});
+}
+if($('t').value)document.querySelector('details').open=false;
+let last;
+$('go').onclick=async()=>{
+  const token=$('t').value.trim(),prompt=$('p').value.trim(),neg=$('n').value.trim();
+  if(!token||!prompt){$('frame').textContent=token?'그리고 싶은 것을 적어 주세요':'설정에 토큰을 넣어 주세요';return}
+  const [width,height]=$('s').value.split('x').map(Number);
+  const cap=text=>({base_caption:text,char_captions:[]});
+  const body={input:prompt,model:'nai-diffusion-4-5-full',action:'generate',parameters:{
+    params_version:3,width,height,scale:5,steps:28,n_samples:1,
+    sampler:'k_euler_ancestral',noise_schedule:'karras',
+    seed:Math.floor(Math.random()*4294967295),negative_prompt:neg,
+    v4_prompt:{caption:cap(prompt),use_coords:false,use_order:true},
+    v4_negative_prompt:{caption:cap(neg)}}};
+  $('go').disabled=true;$('save').hidden=true;$('frame').textContent='그리는 중…';
+  try{
+    const base=($('u').value.trim()||'https://image.novelai.net').replace(/\/+$/,'');
+    const r=await fetch(base+'/ai/generate-image',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok)throw new Error('NAI 오류 '+r.status+': '+(await r.text()).slice(0,200));
+    const zip=await JSZip.loadAsync(await r.arrayBuffer());
+    const png=await Object.values(zip.files)[0].async('blob');
+    if(last)URL.revokeObjectURL(last);
+    last=URL.createObjectURL(new Blob([png],{type:'image/png'}));
+    const img=new Image();img.src=last;img.alt=prompt;
+    $('frame').replaceChildren(img);
+    $('save').href=last;$('save').download='nai-'+Date.now()+'.png';$('save').hidden=false;
+  }catch(e){
+    $('frame').textContent=e instanceof TypeError?'연결하지 못했어요. 인터넷을 확인하고, 계속되면 중계 서버를 설정하세요.':e.message;
+  }
+  $('go').disabled=false;
+};
+</script>
+</body>
+</html>
